@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ATM Demo</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --line: #334155;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --ok: #4ade80;
+    --err: #f87171;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+
+  .atm {
+    width: 100%;
+    max-width: 420px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 28px;
+  }
+
+  h1 {
+    margin: 0 0 4px;
+    font-size: 20px;
+  }
+
+  .subtitle {
+    margin: 0 0 24px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .balance {
+    background: #0b1220;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 18px;
+    text-align: center;
+    margin-bottom: 20px;
+  }
+
+  .balance-label {
+    color: var(--muted);
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  #balance {
+    font-size: 34px;
+    font-weight: 600;
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
+  }
+
+  label {
+    display: block;
+    margin-bottom: 8px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  #amount {
+    width: 100%;
+    padding: 12px 14px;
+    font-size: 16px;
+    color: var(--text);
+    background: #0b1220;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+
+  #amount:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+
+  .quick {
+    display: flex;
+    gap: 8px;
+    margin: 12px 0 18px;
+  }
+
+  button {
+    cursor: pointer;
+    font: inherit;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    transition: filter 0.15s ease;
+  }
+
+  button:hover { filter: brightness(1.2); }
+
+  .quick button {
+    flex: 1;
+    padding: 8px 0;
+    font-size: 14px;
+    background: #0b1220;
+    color: var(--muted);
+  }
+
+  .actions {
+    display: flex;
+    gap: 10px;
+  }
+
+  .actions button {
+    flex: 1;
+    padding: 13px 0;
+    font-size: 15px;
+    font-weight: 600;
+    border: none;
+    color: #04121f;
+  }
+
+  #deposit { background: var(--ok); }
+  #withdraw { background: var(--accent); }
+
+  #message {
+    min-height: 20px;
+    margin-top: 14px;
+    font-size: 13px;
+    text-align: center;
+  }
+
+  #message.ok { color: var(--ok); }
+  #message.err { color: var(--err); }
+
+  h2 {
+    margin: 24px 0 10px;
+    font-size: 13px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+
+  #history {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    max-height: 170px;
+    overflow-y: auto;
+  }
+
+  #history li {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 0;
+    border-top: 1px solid var(--line);
+    font-size: 14px;
+  }
+
+  #history .empty {
+    color: var(--muted);
+    justify-content: center;
+    font-size: 13px;
+  }
+
+  .amount-in { color: var(--ok); font-variant-numeric: tabular-nums; }
+  .amount-out { color: var(--accent); font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+  <main class="atm">
+    <h1>ATM Demo</h1>
+    <p class="subtitle">纯静态演示页 · 无后端 · 数据仅存在于当前页面</p>
+
+    <div class="balance">
+      <div class="balance-label">当前余额</div>
+      <div id="balance">¥0.00</div>
+    </div>
+
+    <label for="amount">金额</label>
+    <input id="amount" type="number" min="0" step="1" placeholder="请输入金额" autocomplete="off">
+
+    <div class="quick">
+      <button type="button" data-amount="100">¥100</button>
+      <button type="button" data-amount="500">¥500</button>
+      <button type="button" data-amount="1000">¥1000</button>
+    </div>
+
+    <div class="actions">
+      <button type="button" id="deposit">存款</button>
+      <button type="button" id="withdraw">取款</button>
+    </div>
+
+    <p id="message" role="status"></p>
+
+    <h2>交易记录</h2>
+    <ul id="history"></ul>
+  </main>
+
+<script>
+(function () {
+  'use strict';
+
+  // 取款按整钞出钞，因此限制为该面额的整数倍
+  var NOTE = 100;
+
+  var balance = 1000;
+  var history = [];
+
+  var balanceEl = document.getElementById('balance');
+  var amountEl = document.getElementById('amount');
+  var messageEl = document.getElementById('message');
+  var historyEl = document.getElementById('history');
+
+  function formatMoney(value) {
+    return '¥' + value.toFixed(2);
+  }
+
+  function showMessage(text, kind) {
+    messageEl.textContent = text;
+    messageEl.className = kind;
+  }
+
+  function render() {
+    balanceEl.textContent = formatMoney(balance);
+
+    if (history.length === 0) {
+      historyEl.innerHTML = '<li class="empty">暂无交易</li>';
+      return;
+    }
+
+    historyEl.innerHTML = '';
+    history.forEach(function (entry) {
+      var item = document.createElement('li');
+
+      var label = document.createElement('span');
+      label.textContent = entry.type + ' · ' + entry.time;
+
+      var value = document.createElement('span');
+      value.className = entry.delta > 0 ? 'amount-in' : 'amount-out';
+      value.textContent = (entry.delta > 0 ? '+' : '-') + formatMoney(Math.abs(entry.delta)).slice(1);
+
+      item.appendChild(label);
+      item.appendChild(value);
+      historyEl.appendChild(item);
+    });
+  }
+
+  function readAmount() {
+    var amount = Number(amountEl.value);
+
+    if (!amountEl.value.trim() || !isFinite(amount) || amount <= 0) {
+      showMessage('请输入大于 0 的金额', 'err');
+      return null;
+    }
+    return amount;
+  }
+
+  function commit(type, delta) {
+    balance += delta;
+    history.unshift({
+      type: type,
+      delta: delta,
+      time: new Date().toLocaleTimeString('zh-CN', { hour12: false })
+    });
+    amountEl.value = '';
+    render();
+  }
+
+  document.getElementById('deposit').addEventListener('click', function () {
+    var amount = readAmount();
+    if (amount === null) return;
+
+    commit('存款', amount);
+    showMessage('存款成功：' + formatMoney(amount), 'ok');
+  });
+
+  document.getElementById('withdraw').addEventListener('click', function () {
+    var amount = readAmount();
+    if (amount === null) return;
+
+    if (amount % NOTE !== 0) {
+      showMessage('取款金额必须是 ' + NOTE + ' 的整数倍', 'err');
+      return;
+    }
+    if (amount > balance) {
+      showMessage('余额不足，当前余额 ' + formatMoney(balance), 'err');
+      return;
+    }
+
+    commit('取款', -amount);
+    showMessage('取款成功：' + formatMoney(amount), 'ok');
+  });
+
+  Array.prototype.forEach.call(document.querySelectorAll('.quick button'), function (button) {
+    button.addEventListener('click', function () {
+      amountEl.value = button.dataset.amount;
+      amountEl.focus();
+    });
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
